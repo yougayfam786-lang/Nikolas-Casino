@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="UTF-8">
+<title>Nikolas Casino – Chips Version</title>
+<style>
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: radial-gradient(circle at center, #004d00, #001a00);
+    color: gold;
+    text-align: center;
+}
+
+header {
+    padding: 20px;
+    font-size: 32px;
+    font-weight: bold;
+}
+
+.casino {
+    background: rgba(0,0,0,0.7);
+    margin: 20px auto;
+    padding: 20px;
+    max-width: 900px;
+    border-radius: 20px;
+    box-shadow: 0 0 30px gold;
+}
+
+.cards {
+    min-height: 120px;
+    perspective: 1000px;
+}
+
+.card {
+    width: 90px;
+    margin: 5px;
+    display: inline-block;
+    transform: translateY(-200px) rotate(-10deg);
+    opacity: 0;
+    animation: deal 0.5s forwards;
+}
+
+@keyframes deal {
+    to { transform: translateY(0) rotate(0); opacity: 1; }
+}
+
+.card img { width: 100%; border-radius: 8px; }
+
+button {
+    padding: 12px 25px;
+    margin: 5px;
+    font-size: 16px;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+.hit { background: green; color: white; }
+.stand { background: red; color: white; }
+.start { background: gold; color: black; }
+
+.money { font-size: 22px; margin: 15px; }
+.result { font-size: 24px; margin-top: 15px; }
+
+/* Chips styling */
+.chips-container { margin: 15px 0; }
+.chip {
+    width: 80px;
+    height: 80px;
+    line-height: 80px;
+    border-radius: 50%;
+    display: inline-block;
+    margin: 5px;
+    font-weight: bold;
+    color: gold;
+    font-size: 18px;
+    cursor: pointer;
+    border: 2px solid gold;
+    transition: transform 0.2s, box-shadow 0.2s;
+    text-align: center;
+    vertical-align: middle;
+}
+
+.chip:hover {
+    transform: scale(1.1);
+    box-shadow: 0 0 15px gold;
+}
+
+.audio-controls { margin: 10px; }
+</style>
+</head>
+<body>
+
+<header>🎰 NIKOLAS CASINO 🎰</header>
+
+<div class="casino">
+
+<div class="money">💰 Penge: <span id="money">1000</span> kr</div>
+
+<!-- Baggrundsmusik -->
+<audio id="bgMusic" src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3" loop autoplay></audio>
+<div class="audio-controls">
+    <button onclick="toggleMusic()">▶️/⏸️ Musik</button>
+</div>
+
+<!-- Chips som casino-chips -->
+<div class="chips-container">
+    <div class="chip" onclick="setBet(50)" style="background:red;">50</div>
+    <div class="chip" onclick="setBet(100)" style="background:blue;">100</div>
+    <div class="chip" onclick="setBet(200)" style="background:green;">200</div>
+    <div class="chip" onclick="setBet(500)" style="background:black;color:white;">500</div>
+</div>
+
+<div>
+    <span>Valgt indsats: <span id="currentBet">0</span> kr</span>
+    <button class="start" onclick="startGame()">Start spil</button>
+</div>
+
+<hr>
+
+<h3>Dine kort</h3>
+<div id="playerCards" class="cards"></div>
+<div id="playerScore"></div>
+
+<h3>Dealer</h3>
+<div id="dealerCards" class="cards"></div>
+<div id="dealerScore"></div>
+
+<button class="hit" onclick="hit()">Træk</button>
+<button class="stand" onclick="stand()">Stop</button>
+
+<div id="result" class="result"></div>
+
+<!-- Win lyd -->
+<audio id="winSound" src="https://www.soundjay.com/misc/sounds/coins-1.mp3"></audio>
+
+</div>
+
+<script>
+// Kort setup
+let suits = ["S","H","D","C"];
+let values = [
+    {name:"A", value:11},{name:"K", value:10},{name:"Q", value:10},{name:"J", value:10},
+    {name:"10", value:10},{name:"9", value:9},{name:"8", value:8},{name:"7", value:7},
+    {name:"6", value:6},{name:"5", value:5},{name:"4", value:4},{name:"3", value:3},{name:"2", value:2}
+];
+
+let deck=[], player=[], dealer=[];
+let money = localStorage.getItem("casinoMoney") ? parseInt(localStorage.getItem("casinoMoney")) : 1000;
+let bet = 0;
+let gameOver = true;
+
+// Lav deck
+function createDeck(){
+    deck = [];
+    for(let suit of suits){
+        for(let val of values){
+            deck.push({code: val.name + suit, value: val.value, name: val.name});
+        }
+    }
+    deck.sort(()=>Math.random()-0.5);
+}
+
+// Træk kort
+function draw(){ return deck.pop(); }
+
+// Beregn score med A=1/11
+function calcScore(hand){
+    let score=0, aces=0;
+    hand.forEach(c=>{score+=c.value;if(c.name==="A") aces++;});
+    while(score>21 && aces>0){score-=10; aces--;}
+    return score;
+}
+
+// Få korrekt billede URL
+function cardImage(card){
+    return `https://deckofcardsapi.com/static/img/${card.name}${card.code.slice(-1)}.png`;
+}
+
+// Render kort med animation
+function renderCards(container, hand, hideFirst=false){
+    container.innerHTML="";
+    hand.forEach((card,index)=>{
+        let div=document.createElement("div"); div.className="card"; div.style.animationDelay=(index*0.2)+"s";
+        let img=document.createElement("img");
+        img.src=(index===0 && hideFirst) ? "https://deckofcardsapi.com/static/img/back.png" : cardImage(card);
+        div.appendChild(img); container.appendChild(div);
+    });
+}
+
+// Opdater UI
+function updateUI(){
+    document.getElementById("money").innerText = money;
+    localStorage.setItem("casinoMoney", money);
+    renderCards(document.getElementById("playerCards"),player);
+    renderCards(document.getElementById("dealerCards"),dealer,!gameOver);
+    document.getElementById("playerScore").innerText="Score: "+calcScore(player);
+    document.getElementById("dealerScore").innerText=gameOver ? "Score: "+calcScore(dealer) : "";
+    document.getElementById("currentBet").innerText=bet;
+}
+
+// Sæt bet
+function setBet(amount){
+    if(amount > money){ alert("Ikke nok penge!"); return; }
+    bet = amount; updateUI();
+}
+
+// Start spil
+function startGame(){
+    if(bet<=0){ alert("Vælg en indsats"); return; }
+    createDeck();
+    player=[draw(),draw()];
+    dealer=[draw(),draw()];
+    gameOver=false; document.getElementById("result").innerText="";
+    updateUI();
+}
+
+// Hit
+function hit(){
+    if(gameOver) return;
+    player.push(draw());
+    if(calcScore(player)>21){ money-=bet; document.getElementById("result").innerText="Bust! 😢"; gameOver=true; }
+    updateUI();
+}
+
+// Stand
+function stand(){
+    if(gameOver) return;
+    while(calcScore(dealer)<17) dealer.push(draw());
+    let pS=calcScore(player), dS=calcScore(dealer);
+
+    if(dS>21 || pS>dS){ 
+        money+=bet; 
+        document.getElementById("result").innerText="Du vandt! 🎉"; 
+        document.getElementById("winSound").play();
+        launchConfetti();
+    }
+    else if(pS<dS){ 
+        money-=bet; 
+        document.getElementById("result").innerText="Dealer vandt! 😢"; 
+    }
+    else{ 
+        document.getElementById("result").innerText="Uafgjort 🤝"; 
+    }
+    gameOver=true; updateUI();
+}
+
+// Baggrundsmusik play/pause
+function toggleMusic(){
+    let music=document.getElementById("bgMusic");
+    if(music.paused){ music.play(); } else { music.pause(); }
+}
+
+// Confetti animation
+function launchConfetti(){
+    const duration = 2 * 1000;
+    const end = Date.now() + duration;
+
+    (function frame(){
+        const colors = ['#ff0','#0ff','#f0f','#0f0','#f00','#00f','#fff'];
+        const confetti = document.createElement('div');
+        confetti.style.position='fixed';
+        confetti.style.width='10px';
+        confetti.style.height='10px';
+        confetti.style.background=colors[Math.floor(Math.random()*colors.length)];
+        confetti.style.top='0px';
+        confetti.style.left=Math.random()*window.innerWidth+'px';
+        confetti.style.opacity=1;
+        confetti.style.zIndex=9999;
+        confetti.style.pointerEvents='none';
+        document.body.appendChild(confetti);
+
+        let top = 0;
+        const fall = setInterval(()=>{
+            top += Math.random()*10+2;
+            confetti.style.top=top+'px';
+            confetti.style.transform = `rotate(${top*10}deg)`;
+            confetti.style.opacity -= 0.02;
+            if(top > window.innerHeight){
+                confetti.remove();
+                clearInterval(fall);
+            }
+        }, 16);
+
+        if(Date.now() < end){
+            requestAnimationFrame(frame);
+        }
+    })();
+}
+</script>
+
+</body>
+</html>
